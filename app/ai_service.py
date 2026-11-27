@@ -1,4 +1,6 @@
 from google import genai
+from google.genai import types
+
 from app.config import GEMINI_API_KEY
 
 client = genai.Client(api_key=GEMINI_API_KEY)
@@ -6,14 +8,16 @@ client = genai.Client(api_key=GEMINI_API_KEY)
 """ Text → Gemini. """
 
 def ask_gemini(prompt):
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt
-    )
+    try:
+        response = client.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            contents=prompt
+        )
 
-    return response.text
+        return response.text
 
-
+    except Exception as e:
+        raise Exception(f"AI service error: {str(e)}")
 
 """Analyze this food or ingredient image.  Image → Gemini → Ingredients"""
 
