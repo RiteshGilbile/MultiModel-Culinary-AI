@@ -1,8 +1,13 @@
 from click import prompt
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.ai_service import ask_gemini, analyze_food_image
+from app.ai_service import (
+    ask_gemini,
+    analyze_food_image,
+    generate_recipe_with_input
+)
 
 
 app = FastAPI(
@@ -10,13 +15,7 @@ app = FastAPI(
     description="A Generative AI application for personalized recipe generation",
     version="1.0.0"
 )
-
-class RecipeRequest(BaseModel):
-    ingredients: str = Field(..., min_length=2)
-    dietary_preference: str = Field(..., min_length=2)
-    cuisine: str = Field(..., min_length=2)
-    cooking_time: int = Field(..., gt=0, le=300)
-
+app.mount("/frontend", StaticFiles(directory="frontend", html=True), name="frontend")
 
 @app.get("/")
 def home():
@@ -34,47 +33,50 @@ def health():
 
 
 @app.post("/generate-recipe")
-def generate_recipe(request: RecipeRequest):
-
-    prompt = f"""
-You are an AI culinary assistant.
-
-Create a personalized recipe using the following information:
-
-Available ingredients:
-{request.ingredients}
-
-Dietary preference:
-{request.dietary_preference}
-
-Preferred cuisine:
-{request.cuisine}
-
-Maximum cooking time:
-{request.cooking_time} minutes
-
-Provide:
-1. Recipe name
-2. Ingredients
-3. Cooking instructions
-4. Estimated cooking time
-5. Basic nutritional information
-
-Keep the recipe practical and easy to follow.
-"""
-
+async def generate_recipe(
+    dietary_preference: str = Form(...),
+    cuisine: str = Form(...),
+    cooking_time: int = Form(...),
+    modification: str = Form("None"),
+    ingredients: str = Form(""),
+    file: UploadFile = File(None)
+):
     try:
-        recipe = ask_gemini(prompt)
+        image_bytes = None
 
+        if file:
+            image_bytes = await file.read()
+
+        if not ingredients and not image_bytes:
+            raise HTTPException(
+                status_code=400,
+                detail="Please provide either ingredients or an image."
+            )
+
+        
+        recipe = generate_recipe_with_input(
+            ingredients=ingredients,
+            dietary_preference=dietary_preference,
+            cuisine=cuisine,
+            cooking_time=cooking_time,
+            modification=modification,
+            image_bytes=image_bytes,
+            mime_type=file.content_type if file else "image/jpeg"
+        )
+    
         return {
             "recipe": recipe
         }
 
-    except Exception as e:
+    except HTTPException:
+        raise
+
+    except Exception:
         raise HTTPException(
             status_code=503,
-            detail="AI service is currently unavailable. Please try again later."
+            detail="AI recipe generation service is currently unavailable."
         )
+
         
 class ModifyRecipeRequest(BaseModel):
     recipe: str = Field(..., min_length=2)
